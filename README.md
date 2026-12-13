@@ -107,7 +107,7 @@ Desktop notifications (as `{{.Details}}`) and the touch dialog describe what eac
 | Kind | Used for | Option | Default | Fields |
 | ---- | -------- | ------ | ------- | ------ |
 | SSH | an `ssh` client | `--ssh-details` | `SSH to {{.Target}} ({{.Address}}) {{.FromApp}}` | `{{.Target}}` (`user@host`), `{{.Address}}` (`ip:port`), `{{.App}}`, `{{.FromApp}}` (`from {{.App}}`), `{{.User}}`, `{{.Host}}`, `{{.IP}}`, `{{.Port}}` |
-| Ansible | ssh clients started by `ansible` or `ansible-playbook` | `--ansible-details` | `Ansible to:` and `{{.Hosts}}` on a new line | `{{.Hosts}}`, the server IPs as a bullet list, one per line |
+| Ansible | ssh clients started by `ansible` or `ansible-playbook` | `--ansible-details` | `Ansible · {{.Target}}` | `{{.Target}}` for a compact summary, `{{.Hosts}}` for the full IP list |
 | App | any other program | `--app-details` | `requested by {{.Requester}}` | `{{.Requester}}`, `{{.Process}}`, `{{.PID}}`, `{{.Via}}` |
 
 For example, to show the SSH address in square brackets:
@@ -122,7 +122,7 @@ Traces of missing values are tidied away: empty brackets are dropped and the spa
 
 `{{.Requester}}` names the program that asked for the touch, the same way: `Brave Web Browser` for a browser WebAuthn request, `Cursor via gpg` when an application has git run a signing tool (`gpg`, `gpg2`, `gpgsm`, or `ssh-keygen`) to sign a commit, `git via gpg` for the same command typed in a terminal, or `PID 12345` when the name cannot be read, e.g. because the process already exited. A signing tool typed in a terminal is named on its own, e.g. `gpg`. `{{.Process}}`, `{{.PID}}`, and `{{.Via}}` hold the parts separately. Requesting programs, applications, and SSH details are detected on Linux only.
 
-If several Ansible authentications share an agent, all of them must be identified as Ansible before the Ansible template is used; the list describes pending destinations, not which request the current touch will satisfy. For other concurrent SSH authentications, `{{.Target}}` lists the possible addresses prefixed with `one of`; the individual user, host, IP, port, and address fields remain empty.
+For a single Ansible destination, the dialog shows the SSH target and its IP if different. For parallel workers sharing an agent, Linux uses `ss` when available to match socket queues to workers. A single destination inferred from queues is marked `likely`. If several destinations remain possible, the dialog shows a count such as `Ansible · one of 12 hosts`. The dialog displays up to four lines of details, even with a custom template. All candidates must be Ansible workers for the Ansible template to apply. For other concurrent SSH authentications, `{{.Target}}` lists the possible addresses prefixed with `one of`; the individual user, host, IP, port, and address fields remain empty.
 
 For full control, `--details-template` describes every kind with a single template instead, and takes precedence over the options above. It accepts all of the fields above, plus `{{.Ansible}}`, which is true for Ansible requests.
 

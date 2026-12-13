@@ -1,15 +1,18 @@
 package detector
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 
@@ -250,7 +253,7 @@ func sshDetailForAgentRequest() notifier.TouchContext {
 	if err != nil {
 		return notifier.TouchContext{}
 	}
-	details := make(map[notifier.TouchContext]bool)
+	var clients []agentClient
 	for _, proc := range procs {
 		argv, err := os.ReadFile(proc)
 		if err != nil {
@@ -264,15 +267,78 @@ func sshDetailForAgentRequest() notifier.TouchContext {
 		if err != nil {
 			continue
 		}
-		if sshAgentSocket(pid) == "" || !hasOpenUnixSocket(pid) {
+		agent := sshAgentSocket(pid)
+		if agent == "" {
+			continue
+		}
+		inodes := socketInodes(pid)
+		if !hasOpenUnixSocket(pid, inodes) {
 			continue
 		}
 		if ctx := describeSSHProcess(pid); ctx.IP != "" {
-			details[ctx] = true
+			clients = append(clients, agentClient{ctx, agent, inodes})
 		}
 	}
-	log.Debugf("Found %d ssh sessions using an SSH agent with a live connection", len(details))
-	return sshAgentRequestContext(details)
+	var sockets []byte
+	parallelAnsible := len(clients) > 1
+	for _, client := range clients {
+		parallelAnsible = parallelAnsible && client.detail.Ansible && client.agent == clients[0].agent
+	}
+	if parallelAnsible {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "ss", "-xHn").Output(); err == nil {
+			sockets = out
+		}
+	}
+	return agentClientContext(clients, sockets)
+}
+
+type agentClient struct {
+	detail notifier.TouchContext
+	agent  string
+	inodes map[string]bool
+}
+
+// An agent handles one signing request while other workers' messages may
+// still be unread. Match the agent end of each stream to the SSH client's
+// inode. An empty queue alone does not distinguish two active clients.
+func agentClientContext(clients []agentClient, sockets []byte) notifier.TouchContext {
+	type stream struct {
+		path    string
+		pending bool
+	}
+	peers := make(map[string]stream)
+	for _, line := range strings.Split(string(sockets), "\n") {
+		// Netid State Recv-Q Send-Q LocalAddress Inode PeerAddress PeerInode
+		f := strings.Fields(line)
+		if len(f) == 8 && f[0] == "u_str" && f[1] == "ESTAB" {
+			peers[f[7]] = stream{f[4], f[2] != "0" || f[3] != "0"}
+		}
+	}
+	all, active := make(map[notifier.TouchContext]bool), make(map[notifier.TouchContext]bool)
+	complete := true
+	for _, client := range clients {
+		all[client.detail] = true
+		matched, ready := false, false
+		for inode := range client.inodes {
+			if peer, ok := peers[inode]; ok && peer.path == client.agent {
+				matched = true
+				ready = ready || !peer.pending
+			}
+		}
+		// Missing socket data (including a missing ss binary) is inconclusive.
+		complete = complete && matched
+		if ready {
+			active[client.detail] = true
+		}
+	}
+	if !complete || len(active) == 0 {
+		return sshAgentRequestContext(all)
+	}
+	result := sshAgentRequestContext(active)
+	result.Estimated = len(active) == 1 && len(all) > 1
+	return result
 }
 
 func sshAgentRequestContext(details map[notifier.TouchContext]bool) notifier.TouchContext {
@@ -364,10 +430,9 @@ func parentPID(pid int) int {
 // hasOpenUnixSocket reports whether pid holds a connected unix stream socket,
 // which is how an ssh client talks to its agent during authentication.
 // Connected sockets show no path in /proc/net/unix, so any connected stream
-// socket counts; the SSH_AUTH_SOCK check already ensures the session uses
-// an agent.
-func hasOpenUnixSocket(pid int) bool {
-	inodes := socketInodes(pid)
+// socket counts here. Parallel Ansible clients are checked against the
+// agent socket separately.
+func hasOpenUnixSocket(pid int, inodes map[string]bool) bool {
 	if len(inodes) == 0 {
 		return false
 	}

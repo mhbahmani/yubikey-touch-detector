@@ -39,6 +39,10 @@ func TestDrawMeasuresFullHeight(t *testing.T) {
 				t.Errorf("metric %+v, window height %d: measured %v, want full content size %v", metric, height, got, want)
 			}
 		}
+		four := measure(metric.Dp(4000), "one\ntwo\nthree\nfour")
+		if long := measure(metric.Dp(4000), strings.Repeat("- 10.60.12.129\n", 100)); long.Y > four.Y {
+			t.Errorf("100 hosts measured %v, exceeds four lines %v", long, four)
+		}
 		if short := measure(metric.Dp(4000), ""); want.Y <= short.Y {
 			t.Errorf("long details height %d must exceed short content height %d", want.Y, short.Y)
 		}

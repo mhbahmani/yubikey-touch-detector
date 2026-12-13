@@ -180,14 +180,29 @@ func TestAnsibleDetails(t *testing.T) {
 		want string
 	}{
 		{
+			name: "inferred worker",
+			ctx:  TouchContext{Host: "worker-b", Ansible: true, Estimated: true},
+			want: "Ansible · likely worker-b",
+		},
+		{
 			name: "parallel workers",
 			ctx:  TouchContext{SSHCandidates: "10.60.12.129\n10.60.12.130", Ansible: true},
-			want: "Ansible to:\n- 10.60.12.129\n- 10.60.12.130",
+			want: "Ansible · one of 2 hosts",
+		},
+		{
+			name: "one IP shared by multiple workers",
+			ctx:  TouchContext{SSHCandidates: "10.0.0.2", Ansible: true},
+			want: "Ansible · 10.0.0.2",
+		},
+		{
+			name: "IP as hostname",
+			ctx:  TouchContext{User: "deploy", Host: "10.0.0.2", IP: "10.0.0.2", Ansible: true},
+			want: "Ansible · deploy@10.0.0.2",
 		},
 		{
 			name: "single worker",
 			ctx:  TouchContext{Host: "worker-a", IP: "10.60.12.129", Port: "22", Ansible: true},
-			want: "Ansible to:\n- 10.60.12.129",
+			want: "Ansible · worker-a (10.60.12.129)",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -331,6 +331,7 @@ func drawText(gtx layout.Context, theme *material.Theme, waitingOn, details stri
 							host := material.Label(theme, unit.Sp(14), details)
 							host.Font = font.Font{Typeface: "monospace"}
 							host.Color = colAccent
+							host.MaxLines = 4
 							return host.Layout(gtx)
 						})
 					}),

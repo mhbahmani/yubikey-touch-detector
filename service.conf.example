@@ -33,8 +33,7 @@ YUBIKEY_TOUCH_DETECTOR_NOTIFY=true
 # Brackets and spaces left by unknown values are removed, e.g. without an
 # address or application the ssh line reads "SSH to user@host".
 # YUBIKEY_TOUCH_DETECTOR_SSH_DETAILS="SSH to {{.Target}} ({{.Address}}) {{.FromApp}}"
-# YUBIKEY_TOUCH_DETECTOR_ANSIBLE_DETAILS="Ansible to:
-# {{.Hosts}}"
+# YUBIKEY_TOUCH_DETECTOR_ANSIBLE_DETAILS="Ansible · {{.Target}}"
 # YUBIKEY_TOUCH_DETECTOR_APP_DETAILS="requested by {{.Requester}}"
 
 # advanced: describe every kind of request with this one template instead

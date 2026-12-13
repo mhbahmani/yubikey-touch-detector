@@ -206,3 +206,32 @@ func TestHasAnsibleAncestor(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentClientContext(t *testing.T) {
+	a := notifier.TouchContext{Host: "a", IP: "10.0.0.1", Ansible: true}
+	b := notifier.TouchContext{Host: "b", IP: "10.0.0.2", Ansible: true}
+	clients := []agentClient{{a, "/agent", map[string]bool{"101": true}}, {b, "/agent", map[string]bool{"102": true}}}
+	both := notifier.TouchContext{SSHCandidates: "10.0.0.1\n10.0.0.2", Ansible: true}
+	likelyB := b
+	likelyB.Estimated = true
+	const queued = "u_str ESTAB 80 0 /agent 201 * 101\n"
+	const first = "u_str ESTAB 0 0 /agent 201 * 101\n"
+	const second = "u_str ESTAB 0 0 /agent 202 * 102\n"
+	for _, tc := range []struct {
+		name, sockets string
+		want          notifier.TouchContext
+	}{
+		{"queued first worker", queued + second, likelyB},
+		{"both read", first + second, both},
+		{"no socket data", "", both},
+		{"incomplete snapshot", queued, both},
+		{"wrong socket path", queued + "u_str ESTAB 0 0 /other 202 * 102", both},
+		{"neither ready", queued + "u_str ESTAB 0 10 /agent 202 * 102", both},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := agentClientContext(clients, []byte(tc.sockets)); got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}

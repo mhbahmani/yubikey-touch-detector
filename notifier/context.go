@@ -15,7 +15,7 @@ import (
 // Default templates for each kind of request that waits for a touch
 const (
 	DefaultSSHDetails     = "SSH to {{.Target}} ({{.Address}}) {{.FromApp}}"
-	DefaultAnsibleDetails = "Ansible to:\n{{.Hosts}}"
+	DefaultAnsibleDetails = "Ansible · {{.Target}}"
 	DefaultAppDetails     = "requested by {{.Requester}}"
 )
 
@@ -54,7 +54,9 @@ type TouchContext struct {
 	App string
 	// SSHCandidates lists possible destinations when a shared agent has concurrent requests.
 	SSHCandidates string
-	Ansible       bool
+	// Estimated marks a single likely destination inferred from agent queues.
+	Estimated bool
+	Ansible   bool
 }
 
 // DetailsData is the data available to the details templates
@@ -239,7 +241,17 @@ func newDetailsData(ctx TouchContext) DetailsData {
 		case host != "":
 			hosts = "- " + host
 		}
-		target = hosts
+		if ctx.SSHCandidates != "" {
+			target = ctx.SSHCandidates
+			if n := strings.Count(target, "\n") + 1; n > 1 {
+				target = fmt.Sprintf("one of %d hosts", n)
+			}
+		} else if ctx.IP != "" && host != ctx.IP {
+			target += " (" + ctx.IP + ")"
+		}
+		if ctx.Estimated {
+			target = "likely " + target
+		}
 	}
 	address := ctx.IP
 	if ctx.IP != "" && ctx.Port != "" {
