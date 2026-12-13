@@ -55,6 +55,35 @@ func TestRequestingAppSkipsGitAndSSH(t *testing.T) {
 	}
 }
 
+func TestRequestingAppDoesNotNameSystemd(t *testing.T) {
+	useTestApplications(t)
+	manager := startNamed(t, "systemd")
+	if got := requestingApp(manager.Process.Pid); got != "" {
+		t.Errorf("requestingApp(systemd) = %q, want no application", got)
+	}
+}
+
+func TestScopedAppName(t *testing.T) {
+	useTestApplications(t,
+		"[Desktop Entry]\nType=Application\nName=Claude\nExec=claude\n",
+		"[Desktop Entry]\nType=Application\nName=Terminal\nExec=term\nCategories=TerminalEmulator;\n",
+	)
+	for _, tc := range []struct {
+		name, unit, want string
+	}{
+		{"desktop application", "app-appa-36204.scope", "Claude"},
+		{"terminal", "app-appb-123.scope", ""},
+		{"unknown application", "app-unknown-123.scope", ""},
+		{"service manager", "init.scope", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := scopedAppName(tc.unit); got != tc.want {
+				t.Errorf("scopedAppName(%q) = %q, want %q", tc.unit, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIsTerminalSpawn(t *testing.T) {
 	for _, test := range []struct {
 		shell, parent string

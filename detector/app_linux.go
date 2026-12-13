@@ -37,6 +37,11 @@ func requestingApp(pid int) string {
 	if !ok {
 		return ""
 	}
+	// A detached SSH client can be adopted by the user service manager.
+	// Its own scope still identifies the application that launched it.
+	if requesterName(app) == "systemd" {
+		return scopedAppName(processScope(pid))
+	}
 	name, terminal := appDisplayName(app, true)
 	if terminal {
 		return ""
@@ -105,13 +110,27 @@ func appDisplayName(pid int, useScope bool) (string, bool) {
 		}
 	}
 	if useScope {
-		for _, id := range scopeDesktopIDs(processScope(pid)) {
-			if entry, ok := index.byID[id]; ok {
-				return entry.name, entry.terminal
-			}
+		if entry := index.byScope(processScope(pid)); entry != nil {
+			return entry.name, entry.terminal
 		}
 	}
 	return requesterName(pid), false
+}
+
+func (entries *desktopEntries) byScope(unit string) *desktopEntry {
+	for _, id := range scopeDesktopIDs(unit) {
+		if entry := entries.byID[id]; entry != nil {
+			return entry
+		}
+	}
+	return nil
+}
+
+func scopedAppName(unit string) string {
+	if entry := desktopIndex().byScope(unit); entry != nil && !entry.terminal {
+		return entry.name
+	}
+	return ""
 }
 
 // scopeEscape matches the \xNN escapes systemd uses in unit names
