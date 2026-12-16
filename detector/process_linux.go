@@ -53,6 +53,11 @@ func requesterContext(pid int) notifier.TouchContext {
 		// The requester is the application itself, e.g. a browser or an IDE
 		// with a built-in SSH client
 		name, _ := appDisplayName(pid, false)
+		if name == tool {
+			if app := sandboxedAppName(pid); app != "" {
+				name = app
+			}
+		}
 		return notifier.TouchContext{Process: name, PID: pid}
 	}
 	ctx := notifier.TouchContext{Process: tool, PID: pid}

@@ -1,11 +1,16 @@
 package detector
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/maximbaz/yubikey-touch-detector/notifier"
 )
 
 // useTestApplications indexes only the given desktop entries, by default one
@@ -245,5 +250,76 @@ func TestParseDesktopEntry(t *testing.T) {
 	link := write("link.desktop", "[Desktop Entry]\nType=Link\nName=Docs\nURL=https://example.com\n")
 	if _, ok := parseDesktopEntry(link); ok {
 		t.Error("parseDesktopEntry accepted a link entry")
+	}
+}
+
+func TestIsSandboxScope(t *testing.T) {
+	for scope, want := range map[string]bool{
+		"app-flatpak-com.yubico.yubioath-104875.scope":              true,
+		"snap.code.code-3e7f8af6-9a7c-44d4-84d6-f7964dcbea2f.scope": true,
+		"app-cursor-1064074.scope":                                  false,
+		"app-gnome-jetbrains\\x2dtoolbox-4242.scope":                false,
+		"vte-spawn-3e7f8af6.scope":                                  false,
+		"":                                                          false,
+	} {
+		if got := isSandboxScope(scope); got != want {
+			t.Errorf("isSandboxScope(%q) = %t, want %t", scope, got, want)
+		}
+	}
+}
+
+// A helper inside a Flatpak, e.g. Yubico Authenticator's authenticator-helper,
+// is named after its application
+func TestRequesterContextNamesSandboxedHelperByItsApp(t *testing.T) {
+	useTestApplications(t)
+	entry := "[Desktop Entry]\nType=Application\nName=Example Authenticator\nExec=/usr/bin/flatpak run org.example.Authenticator\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("XDG_DATA_HOME"), "applications", "org.example.Authenticator.desktop"), []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	systemdRun, err := exec.LookPath("systemd-run")
+	if err != nil {
+		t.Skip("systemd-run is not available")
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep is not available")
+	}
+	helper := filepath.Join(t.TempDir(), "example-helper")
+	if err := os.Symlink(sleep, helper); err != nil {
+		t.Fatal(err)
+	}
+	// Run the helper in a scope named the way Flatpak names its sandboxes
+	unit := fmt.Sprintf("app-flatpak-org.example.Authenticator-%d", os.Getpid())
+	cmd := exec.Command(systemdRun, "--user", "--scope", "--quiet", "-u", unit, helper, "10")
+	if err := cmd.Start(); err != nil {
+		t.Skip("cannot start a user scope: ", err)
+	}
+	defer func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+	}()
+	pid := cmd.Process.Pid
+	for deadline := time.Now().Add(3 * time.Second); processScope(pid) != unit+".scope" && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if processScope(pid) != unit+".scope" {
+		t.Skipf("helper did not enter its scope (in %q)", processScope(pid))
+	}
+	for deadline := time.Now().Add(3 * time.Second); processName(pid) != "example-helper" && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	want := notifier.TouchContext{Process: "Example Authenticator", PID: pid}
+	if got := requesterContext(pid); got != want {
+		t.Fatalf("requesterContext(sandboxed helper) = %+v, want %+v", got, want)
+	}
+}
+
+// Outside a sandbox the scope is not used, so a tool run in an application's
+// terminal keeps its own name
+func TestRequesterContextKeepsUnsandboxedToolName(t *testing.T) {
+	useTestApplications(t)
+	child := startNamed(t, "ssh-add")
+	if got := requesterContext(child.Process.Pid); got.Process != "ssh-add" {
+		t.Fatalf("requesterContext(ssh-add) named %q, want ssh-add", got.Process)
 	}
 }

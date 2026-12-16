@@ -126,6 +126,23 @@ func (entries *desktopEntries) byScope(unit string) *desktopEntry {
 	return nil
 }
 
+// sandboxedAppName names a process confined to a Flatpak or Snap application
+// after that application, e.g. "Yubico Authenticator" for its helper, whose
+// path inside the sandbox matches no desktop entry. Unlike other scopes, a
+// sandbox only holds the application's own processes, so this cannot mistake
+// a tool run in an application's terminal for the application.
+func sandboxedAppName(pid int) string {
+	scope := processScope(pid)
+	if !isSandboxScope(scope) {
+		return ""
+	}
+	return scopedAppName(scope)
+}
+
+func isSandboxScope(scope string) bool {
+	return strings.HasPrefix(scope, "app-flatpak-") || strings.HasPrefix(scope, "snap.")
+}
+
 func scopedAppName(unit string) string {
 	if entry := desktopIndex().byScope(unit); entry != nil && !entry.terminal {
 		return entry.name
